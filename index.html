@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym log</title>
+<meta name="theme-color" content="#2346d6">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./180.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f0eb,#111214);--card:light-dark(#fff,#1c1d21);--ink:light-dark(#15161a,#f1f1ee);--mut:light-dark(#61646b,#a3a5ab);--line:light-dark(#e2dfd7,#2d2e33);--blue:#2346d6;--acc:#ff5a36;--done:light-dark(#eef1fd,#1a2040)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:120px}
+h1,h2,#tt{font-family:Archivo,Inter,sans-serif;font-stretch:75%;font-weight:800;letter-spacing:.01em;line-height:1.05;margin:0}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 14px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>
+body{padding-bottom:160px}header{padding-top:calc(18px + env(safe-area-inset-top))}
+.tools button,.days button{padding:0 10px;font-size:14px}
+#drawer{padding:20px;border-radius:20px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:min(94vw,480px)}
+#drawer::backdrop{background:#10182c99}
+#drawer button,.skip{background:var(--done);color:var(--ink);font-weight:600}
+#drawer p, #history{font-size:14px}#history details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:600}
+.fld{display:block;font-size:14px;font-weight:600;margin:10px 0}
+.fld input{display:block;width:100%;min-height:44px;margin-top:4px;font:16px Inter,system-ui,sans-serif;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink)}
+#syncstate{font-weight:600}
+#status{background:#952000;color:white;position:sticky;top:0;z-index:5}
+#bar .tb button{padding:0 9px}
+@media(max-width:370px){.ex .row label{padding:0 4px}.ex .row label span{font-size:11px;margin-left:0}}
+</style></head>
+<body><div id="status" role="alert"></div>
+<dialog id="drawer">
+<button id="close" style="float:right">Sluit</button><h2>Mijn log</h2>
+<h3>Google Sheet</h3>
+<p>Je trainingen worden opgeslagen op dit toestel en, als je hieronder je Apps Script koppelt, ook in je Google Sheet zodra je bereik hebt.</p>
+<label class="fld">Apps Script URL<input id="surl" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec"></label>
+<label class="fld">Sleutel<input id="stok" autocomplete="off" placeholder="Dezelfde sleutel als in je Apps Script"></label>
+<button id="ssave">Opslaan en synchroniseren</button> <button id="spull">Ophalen uit Sheet</button>
+<p id="syncstate"></p>
+<h3>Back-up</h3>
+<button id="backup">Back-up maken</button> <button id="restore">Importeren</button>
+<input hidden id="file" type="file" accept=".json,application/json">
+<p id="offline">Offline gebruik nog niet bevestigd</p>
+<h3>Trainingen</h3><div id="history"></div></dialog>
+
+<style>
+header{background:var(--blue);color:#fff;padding:18px 16px}
+.wrap{max-width:720px;margin:0 auto}
+.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:16px}
+.days button{background:rgba(255,255,255,.14);color:#fff;font-weight:600}
+.days button[aria-pressed=true]{background:#fff;color:var(--blue)}
+header h1{font-size:44px}
+.sub{opacity:.85;margin:4px 0 14px}
+.prog{display:flex;align-items:center;gap:12px}
+.track{flex:1;height:10px;background:rgba(255,255,255,.25);border-radius:6px;overflow:hidden}
+.fill{height:100%;width:0;background:#fff;transition:width .3s}
+#pct{font-weight:600;font-variant-numeric:tabular-nums}
+.tools{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.tools button{background:rgba(255,255,255,.16);color:#fff;font-weight:600}
+.tools button.warn{background:var(--acc)}
+#copybox{display:none;width:100%;margin-top:10px;min-height:140px;font:13px/1.4 ui-monospace,monospace;border-radius:10px;border:0;padding:10px}
+</style>
+<header>
+  <div class="wrap">
+    <div class="days" id="days"></div>
+    <h1 id="title">Gym log</h1>
+    <p class="sub" id="sub"></p>
+    <div class="prog"><div class="track"><div class="fill" id="fill"></div></div><span id="pct"></span></div>
+    <div class="tools">
+      <button id="logs">Mijn log</button><button id="copy">Kopieer log</button>
+      <button id="reset">Reset vandaag</button>
+    </div>
+    <textarea id="copybox" readonly aria-label="Log om te kopiëren"></textarea>
+  </div>
+</header>
+
+<style>
+main{max-width:720px;margin:0 auto;padding:14px 12px;display:grid;gap:12px}
+.ex{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.ex.cur{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue)}
+.ex.fin{background:var(--done)}
+.eh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.eh h2{font-size:26px}
+.opt{font:600 12px Inter,sans-serif;color:var(--mut);border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle;letter-spacing:0}
+.cnt{font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums;flex:none}
+.fin .cnt{color:var(--blue)}
+.meta{margin:6px 0 2px;font-weight:600}
+.tip{margin:0;color:var(--mut);font-size:14px}
+.prev{margin:8px 0 0;font-size:14px;font-weight:600;color:var(--acc)}
+.sets{display:grid;gap:8px;margin-top:12px}
+.row{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 52px;gap:8px;align-items:center}
+.sn{font-weight:600;color:var(--mut);text-align:center}
+.row label{display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 10px}
+.row input{width:100%;min-height:44px;font:600 17px Inter,sans-serif;border:0;background:none;color:var(--ink);padding:0}
+.row label span{font-size:13px;color:var(--mut);margin-left:4px}
+.chk{background:var(--bg);border:1px solid var(--line);color:var(--mut);font-size:20px;font-weight:700;padding:0}
+.row.d .chk{background:var(--blue);border-color:var(--blue);color:#fff}
+.row.d label{border-color:transparent}
+.shake{animation:sh .3s}
+@keyframes sh{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+</style>
+<main id="list"></main>
+
+<style>
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:var(--bg);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+#bar .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#tl{font-size:13px;opacity:.75}
+#tt{font-size:40px;font-variant-numeric:tabular-nums}
+#bar.run #tt{color:var(--acc)}
+#bar.end{background:var(--acc);color:#fff}
+#bar.end #tt{color:#fff}
+.tb{display:flex;gap:6px;flex:none}
+.tb button{background:rgba(127,127,127,.25);color:inherit;font-weight:600;padding:0 12px}
+</style>
+<div id="bar"><div class="wrap">
+  <div><div id="tl">Volgende</div><div id="tt">Klaar</div></div>
+  <div class="tb"><button id="m15" aria-label="15 seconden minder">-15</button><button id="p15" aria-label="15 seconden meer">+15</button><button id="ts">Stop</button></div>
+</div></div>
+
+<script>
+{
+const ISO='1-2 RIR, laatste set 0-1';
+// Progressie: zwaarder als set 1 de bovengrens haalt en set 2 en 3 minstens de ondergrens.
+const PLAN={
+ A:{name:'Upper A',ex:[
+  {n:'Incline Dumbbell Press',rr:'7-10',rir:'1-2 RIR',rest:120,tip:'Bankje op 30°, diep laten zakken. Alleen klachtenvrije herhalingen.'},
+  {n:'Chest-Supported Row (breed)',rr:'7-10',rir:'1-2 RIR',rest:120,tip:'Brede grip, ellebogen wijd: middenrug en achterkant schouders. Eventueel straps.'},
+  {n:'Neutral Grip Lat Pulldown',rr:'8-12',rir:'1-2 RIR',rest:120,opt:1,tip:'Sla over als je lats nog moe zijn van het boulderen.'},
+  {n:'Reverse Pec Deck',rr:'10-15',rir:ISO,rest:75,tip:'Armen licht gebogen, trek wijd naar achteren, schouders laag.'},
+  {n:'Cable Fly',rr:'8-12',rir:ISO,rest:90,tip:'Low-to-high: kabels laag, omhoog naar schouderhoogte. Ver open voor de rek.'},
+  {n:'Dumbbell Lateral Raises',rr:'10-15',rir:ISO,rest:75,tip:'Beheerst zakken, niet zwaaien vanuit je rug.'},
+  {n:'Overhead Cable Tricep Ext.',rr:'8-12',rir:ISO,rest:75,tip:'Ellebogen stil naast je hoofd, diepe rek achter je hoofd.'},
+  {n:'Incline Dumbbell Curls',rr:'8-12',rir:ISO,rest:120,tip:'Arm hangt achter je lichaam. 2 min rust tegen het verzuren.'}
+ ]},
+ L:{name:'Lower',ex:[
+  {n:'Smith Machine Squat',rr:'7-10',rir:'1-2 RIR',rest:120,tip:'Diep en gecontroleerd. 2-3 opwarmsets eerst.'},
+  {n:'Leg Extension',rr:'8-12',rir:ISO,rest:90,tip:'Beheerst tempo, niet laten klappen onderin.'},
+  {n:'Seated Leg Curl',rr:'8-12',rir:ISO,rest:90,tip:'Hamstrings op maximale rek, rustig terug.'},
+  {n:'Romanian Deadlift',rr:'7-10',rir:'1-2 RIR',rest:120,tip:'1 opwarmset. Schenen verticaal, heupen naar achteren. Straps als grip moe is.'},
+  {n:'Standing Calf Raises',rr:'10-15',rir:ISO,rest:75,tip:'1-2 sec pauze onderin op rek, niet stuiteren.'},
+  {n:'Hanging Leg Raises',rr:'10-15',rir:ISO,rest:75,tip:'Bekken omhoog rollen, onderrug rond.'},
+  {n:'Cable Lateral Raises',rr:'10-15',rir:ISO,rest:75,tip:'Kabel onderin, beheerst zakken.'}
+ ]},
+ B:{name:'Upper B',ex:[
+  {n:'Incline Barbell Press (30°)',rr:'5-8',rir:'1-2 RIR',rest:180,tip:'Nieuw: zoek een gewicht voor ~8 in set 1. Stappen van 1 kg. Alleen klachtenvrije herhalingen.'},
+  {n:'Pec Deck',rr:'8-12',rir:ISO,rest:90,tip:'Handvatten op borsthoogte, gecontroleerd ver open.'},
+  {n:'Seated Row',rr:'7-10',rir:'1-2 RIR',rest:120,tip:'Smalle neutrale grip, trek naar je navel, ellebogen langs je zij.'},
+  {n:'Lat Pulldown',rr:'8-12',rir:'1-2 RIR',rest:120,tip:'Stang 1,5x schouderbreed, naar bovenborst, licht achterover.'},
+  {n:'Dumbbell Lateral Raises',rr:'10-15',rir:ISO,rest:75,tip:'Beheerst zakken, niet zwaaien.'},
+  {n:'Overhead Cable Tricep Ext.',rr:'8-12',rir:ISO,rest:75,tip:'Ellebogen stil naast je hoofd, diepe rek.'},
+  {n:'Bicep Curls',rr:'8-12',rir:ISO,rest:120,tip:'Onderin volledig strekken. 2 min rust tegen het verzuren.'},
+  {n:'Cable Face Pulls',rr:'10-15',rir:ISO,rest:75,tip:'Trek naar je voorhoofd, duimen naar achteren.'}
+ ]}
+};
+const KEY='gymlog-v1';
+const pad=n=>String(n).padStart(2,'0');
+let now=new Date();
+let TODAY=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
+const MON=['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec'];
+const WD=['zondag','maandag','dinsdag','woensdag','donderdag','vrijdag','zaterdag'];
+const nl=s=>{const[y,m,d]=s.split('-').map(Number);return d+' '+MON[m-1]};
+const blank=()=>[0,1,2].map(()=>({kg:'',r:'',d:false}));
+
+const S3=(kg,a,b,c)=>[a,b,c].map(r=>({kg:String(kg),r:String(r),d:true}));
+const SEED={
+ '2026-12-11|B':{'Flat Bench Press':S3(77.5,10,7,6),'Pec Deck':S3(57,12,10,8),'Seated Row':S3(45,10,9,8),'Lat Pulldown':S3(52,12,9,9),'Dumbbell Lateral Raises':S3(8,12,13,11),'Overhead Cable Tricep Ext.':S3(11.8,12,12,10),'Bicep Curls':S3(14,11,10,7),'Cable Face Pulls':S3(14,15,15,15)},
+ '2026-12-15|A':{'Incline Dumbbell Press':S3(28,10,10,10),'Chest-Supported Machine Row':S3(22.5,10,10,7),'Seated Dumbbell Shoulder Press':S3(20,10,10,8),'Chest-Supported Dumbbell Row':[...S3(18,10,10,10).slice(0,2),{kg:'',r:'',d:false}],'Cable Fly (schouderhoogte)':S3(4.5,12,10,9),'Cable Fly':S3(7.9,12,11,10),'Overhead Cable Tricep Ext.':[...S3(12.5,12,12,12).slice(0,2),{kg:'',r:'',d:false}]}
+};
+let DB={log:{},last:'A'};
+const el=id=>document.getElementById(id);
+let blocked=false;
+try{const v=JSON.parse(localStorage.getItem(KEY)||'null');if(v&&v.log)DB=v}catch(e){blocked=true;el('status').textContent='Opslag onleesbaar. Wijzigingen worden niet bewaard.'}
+for(const k in SEED)if(!DB.log[k])DB.log[k]=structuredClone(SEED[k]);
+let queue=()=>{};
+const save=quiet=>{if(blocked)return false;if(quiet!==true){DB.dirty??={};DB.dirty[skey()]=Date.now();queue()}try{localStorage.setItem(KEY,JSON.stringify(DB));el('status').textContent='';return true}catch(e){el('status').textContent='Opslaan mislukt. Maak nu een back-up via Mijn log.';return false}};
+const byWd={2:'A',3:'L',5:'B'}[now.getDay()];
+let day=byWd||DB.last||'A';
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mmss=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const ex=()=>PLAN[day].ex;
+const skey=()=>TODAY+'|'+day;
+const sess=()=>{const k=skey();if(!DB.log[k])DB.log[k]={};const s=DB.log[k];ex().forEach(e=>{if(!s[e.n])s[e.n]=blank()});return s};
+const prev=name=>{
+ const keys=Object.keys(DB.log).filter(k=>k.split('|')[0]<TODAY).sort().reverse();
+ for(const k of keys){const sets=(DB.log[k][name]||[]).filter(x=>x.d);if(sets.length)return{date:k.split('|')[0],sets}}
+ return null;
+};
+const up=(e,s)=>{const[lo,hi]=e.rr.split('-').map(Number);return s.length===3&&+s[0].r>=hi&&s.slice(1).every(x=>+x.r>=lo)};
+const fmtSets=sets=>sets.map(x=>x.kg.replace('.',',')+'x'+x.r).join(', ');
+const list=document.getElementById('list');
+const skipped=e=>e.opt&&DB.skip?.[skey()];
+const nextUp=()=>{const s=sess();for(let i=0;i<ex().length;i++)for(let j=0;j<3;j++)if(!skipped(ex()[i])&&!s[ex()[i].n][j].d)return[i,j];return null};
+const kgPh=(i,j)=>{const s=sess()[ex()[i].n];for(let k=j-1;k>=0;k--)if(s[k].kg)return s[k].kg;const p=prev(ex()[i].n);return p?p.sets[0].kg:''};
+
+const card=i=>{
+ const e=ex()[i],s=sess()[e.n],dn=s.filter(x=>x.d).length,nu=nextUp(),cur=nu&&nu[0]===i,p=prev(e.n);
+ const rows=s.map((x,j)=>`<div class="row${x.d?' d':''}"><span class="sn">${j+1}</span><label><input inputmode="decimal" data-j="${j}" data-f="kg" value="${esc(x.kg)}" placeholder="${esc(kgPh(i,j))}" aria-label="${esc(e.n)} set ${j+1} kg"><span>kg</span></label><label><input inputmode="numeric" data-j="${j}" data-f="r" value="${esc(x.r)}" placeholder="${e.rr}" aria-label="${esc(e.n)} set ${j+1} herhalingen"><span>reps</span></label><button class="chk" data-j="${j}" aria-pressed="${x.d}" aria-label="Set ${j+1} klaar">✓</button></div>`).join('');
+ return `<section class="ex${cur?' cur':''}${dn===3?' fin':''}" data-i="${i}"><div class="eh"><h2>${esc(e.n)}${e.opt?'<span class="opt">optioneel</span>':''}</h2><span class="cnt">${dn}/3</span></div><p class="meta">3x${e.rr} · ${e.rir} · ${mmss(e.rest)} rust</p><p class="tip">${e.tip}</p>${p?`<p class="prev">Vorige keer (${nl(p.date)}): ${esc(fmtSets(p.sets))}${up(e,p.sets)?' · nu zwaarder':''}</p>`:''}${e.opt&&!dn?'<button class="skip">'+(skipped(e)?'Toch doen':'Vandaag overslaan')+'</button>':''}${skipped(e)?'':'<div class="sets">'+rows+'</div>'}</section>`;
+};
+const total=()=>ex().filter(e=>!skipped(e)).length*3;
+const prog=()=>{const s=sess(),d=ex().reduce((a,e)=>a+s[e.n].filter(x=>x.d).length,0);document.getElementById('fill').style.width=(d/total()*100)+'%';document.getElementById('pct').textContent=d+'/'+total()};
+const renderDays=()=>{document.getElementById('days').innerHTML=Object.keys(PLAN).map(k=>`<button data-day="${k}" aria-pressed="${k===day}">${PLAN[k].name}</button>`).join('')};
+const renderAll=()=>{
+ renderDays();
+ document.getElementById('title').textContent=PLAN[day].name;
+ document.getElementById('sub').textContent=WD[now.getDay()].replace(/^./,c=>c.toUpperCase())+' '+nl(TODAY)+' · '+ex().length+' oefeningen · '+total()+' sets';
+ list.innerHTML=ex().map((_,i)=>card(i)).join('');prog();if(!end)idle();
+};
+const renderCard=i=>{const old=list.querySelector(`[data-i="${i}"]`);if(old)old.outerHTML=card(i)};
+
+document.getElementById('days').addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-day]');if(!b)return;day=b.dataset.day;DB.last=day;save();renderAll();window.scrollTo(0,0);
+});
+list.addEventListener('input',ev=>{
+ const t=ev.target;if(!t.dataset.f)return;
+ const i=+t.closest('.ex').dataset.i,j=+t.dataset.j;
+ sess()[ex()[i].n][j][t.dataset.f]=t.value.replace(',','.');save();
+ if(t.dataset.f==='kg')list.querySelectorAll(`[data-i="${i}"] input[data-f=kg]`).forEach(inp=>{inp.placeholder=kgPh(i,+inp.dataset.j)});
+});
+list.addEventListener('click',ev=>{
+ if(ev.target.closest('.skip')){DB.skip??={};DB.skip[skey()]=!DB.skip[skey()];save();renderAll();return}
+ const b=ev.target.closest('.chk');if(!b)return;
+ const sec=b.closest('.ex'),i=+sec.dataset.i,j=+b.dataset.j,e=ex()[i],x=sess()[e.n][j];
+ if(!x.d){
+  if(!x.kg)x.kg=kgPh(i,j);
+  if(!/^\d+(\.\d+)?$/.test(x.kg)||!/^\d+$/.test(x.r)||+x.r<1){const inp=sec.querySelector(`input[data-j="${j}"][data-f=${/^\d+(\.\d+)?$/.test(x.kg)?'r':'kg'}]`);inp.classList.remove('shake');void inp.offsetWidth;inp.classList.add('shake');inp.focus();return}
+  x.d=true;start(e.rest,e.n+', set '+(j+1)+' klaar');
+ }else x.d=false;
+ save();const prevCur=list.querySelector('.ex.cur');renderCard(i);
+ if(prevCur&&+prevCur.dataset.i!==i)renderCard(+prevCur.dataset.i);
+ const nu=nextUp();if(nu&&nu[0]!==i)renderCard(nu[0]);
+ prog();if(!end)idle();
+});
+
+const bar=document.getElementById('bar'),tl=document.getElementById('tl'),tt=document.getElementById('tt');
+let end=0,tick=0,ac=null;
+const beep=()=>{try{ac=ac||new AudioContext();[0,.25,.5].forEach(d=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g).connect(ac.destination);o.start(ac.currentTime+d);o.stop(ac.currentTime+d+.15)})}catch(e){}};
+function idle(){const nu=nextUp();bar.className='';tl.textContent=nu?'Volgende: '+ex()[nu[0]].n+', set '+(nu[1]+1):'Training klaar';tt.textContent=nu?'Klaar':'Top!'}
+const loop=()=>{const left=(end-Date.now())/1000;if(left<=0){clearInterval(tick);end=0;bar.className='end';tt.textContent='0:00';tl.textContent='Rust voorbij, volgende set';beep();setTimeout(()=>{if(!end)idle()},6000);return}tt.textContent=mmss(left)};
+const start=(sec,label)=>{try{ac=ac||new AudioContext();ac.resume()}catch(e){}clearInterval(tick);end=Date.now()+sec*1000;bar.className='run';tl.textContent=label+' · rust';loop();tick=setInterval(loop,250)};
+document.getElementById('p15').addEventListener('click',()=>{if(end){end+=15000;loop()}else start(15,'Extra rust')});
+document.getElementById('m15').addEventListener('click',()=>{if(end){end-=15000;loop()}});
+document.getElementById('ts').addEventListener('click',()=>{clearInterval(tick);end=0;idle()});
+
+const logText=()=>{const s=sess();return PLAN[day].name+' '+TODAY.split('-').reverse().join('-')+'\n'+ex().map(e=>{const d=s[e.n].filter(x=>x.d);return e.n+': '+(d.length?fmtSets(d):'-')}).join('\n')};
+const box=document.getElementById('copybox');
+document.getElementById('copy').addEventListener('click',async ev=>{
+ const t=logText(),b=ev.currentTarget;
+ try{await navigator.clipboard.writeText(t);b.textContent='Gekopieerd';setTimeout(()=>b.textContent='Kopieer log',1800)}
+ catch(e){box.style.display='block';box.value=t;box.focus();box.select()}
+});
+const rb=document.getElementById('reset');let armed=0;
+rb.addEventListener('click',()=>{
+ if(!armed){armed=setTimeout(()=>{armed=0;rb.textContent='Reset vandaag';rb.classList.remove('warn')},3000);rb.textContent='Zeker? Tik nogmaals';rb.classList.add('warn');return}
+ clearTimeout(armed);armed=0;rb.textContent='Reset vandaag';rb.classList.remove('warn');
+ delete DB.log[skey()];if(DB.skip)delete DB.skip[skey()];el("ts").click();save();renderAll();
+});
+
+function showLog(){
+ const out=el('history');out.replaceChildren();
+ for(const k of Object.keys(DB.log).sort().reverse()){
+  const lines=Object.entries(DB.log[k]).filter(([n,x])=>x.some(y=>y.d));
+  if(!lines.length)continue;
+  const item=document.createElement('details'),summary=document.createElement('summary');
+  summary.textContent=k.slice(0,10).split('-').reverse().join('-')+' · '+PLAN[k.at(-1)].name;
+  item.append(summary);
+  for(const [name,sets] of lines){const p=document.createElement('p');p.textContent=name+' · '+fmtSets(sets.filter(x=>x.d));item.append(p)}
+  out.append(item)
+ }
+ if(!out.children.length)out.textContent='Vink je eerste set af om je training hier te zien.';
+}
+el('logs').onclick=()=>{showLog();el('drawer').showModal()};
+el('close').onclick=()=>el('drawer').close();
+el('backup').onclick=()=>{
+ const link=document.createElement('a');link.download='Gym-log-'+TODAY+'.json';
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(DB)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+};
+el('restore').onclick=()=>el('file').click();
+el('file').onchange=async ev=>{
+ const file=ev.target.files[0];if(!file)return;ev.target.value='';
+ try{
+ const data=JSON.parse(await file.text()),merged=structuredClone(DB);let count=0,duplicates=0;
+ if(!data.log||typeof data.log!=='object'||Array.isArray(data.log))throw Error();
+ for(const [k,v] of Object.entries(data.log)){
+  if(!/^\d{4}-\d\d-\d\d\|[ALB]$/.test(k)||!v||typeof v!=='object'||Array.isArray(v))throw Error();
+  for(const [name,x] of Object.entries(v)){
+   if(Object.hasOwn(Object.prototype,name)||!Array.isArray(x)||x.length!==3||!x.every(y=>typeof y.kg==='string'&&typeof y.r==='string'&&typeof y.d==='boolean'))throw Error()
+  }
+  if(Object.values(merged.log[k]||{}).some(x=>x.some(y=>y.d||y.r||y.kg))){duplicates++;continue}
+  merged.log[k]=v;merged.skip??={};merged.skip[k]=!!data.skip?.[k]&&!Object.values(v).some(x=>x.some(y=>y.d)&&x===v['Neutral Grip Lat Pulldown']);count++
+ }
+ if(!confirm(count+' trainingen importeren? '+duplicates+' bestaande trainingen blijven ongewijzigd.'))return;
+ DB=merged;save();renderAll();showLog()
+ }catch{alert('Kan deze back-up niet lezen. Kies een Gym log JSON-bestand.')}
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&new Date().toDateString()!==now.toDateString())location.reload()});
+const SK='gymlog-sync';
+let CFG={url:'',token:''};
+try{CFG=JSON.parse(localStorage.getItem(SK)||'null')||CFG}catch(e){}
+el('surl').value=CFG.url;el('stok').value=CFG.token;
+const syncMsg=t=>{el('syncstate').textContent=t};
+const hhmm=()=>new Date().toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
+let syncing=false,syncT=0;
+queue=()=>{clearTimeout(syncT);syncT=setTimeout(sync,2000)};
+async function sync(){
+ if(syncing||!CFG.url||!CFG.token||!navigator.onLine)return;
+ const keys=Object.keys(DB.dirty||{});if(!keys.length)return;
+ syncing=true;
+ try{
+  for(const k of keys){
+   const stamp=DB.dirty[k],[date,d]=k.split('|'),s=DB.log[k]||{},sets=[];
+   for(const [name,arr] of Object.entries(s))arr.forEach((x,i)=>{if(x.d)sets.push({ex:name,set:i+1,kg:Number(x.kg),reps:Number(x.r)})});
+   const r=await fetch(CFG.url,{method:'POST',body:JSON.stringify({token:CFG.token,key:k,date,day:PLAN[d]?PLAN[d].name:d,sets})});
+   const j=await r.json();if(!j.ok)throw Error(j.error||'fout');
+   if(DB.dirty[k]===stamp)delete DB.dirty[k];
+  }
+  save(true);syncMsg('Gesynchroniseerd om '+hhmm());
+ }catch(e){syncMsg(String(e.message)==='sleutel'?'Sleutel klopt niet met je Apps Script':'Synchroniseren mislukt, probeert het later opnieuw')}
+ syncing=false;
+ if(Object.keys(DB.dirty||{}).length)queue();
+}
+async function pull(){
+ if(!CFG.url||!CFG.token)return syncMsg('Vul eerst de URL en sleutel in');
+ syncMsg('Ophalen...');
+ try{
+  const r=await fetch(CFG.url+(CFG.url.includes('?')?'&':'?')+'token='+encodeURIComponent(CFG.token));
+  const j=await r.json();if(!j.ok)throw Error(j.error||'fout');
+  const add={};
+  for(const row of j.rows){
+   const k=String(row.key),i=Number(row.set)-1;
+   if(!/^\d{4}-\d\d-\d\d\|[ALB]$/.test(k)||i<0||i>2)continue;
+   if(DB.log[k]&&Object.values(DB.log[k]).some(a=>a.some(x=>x.d))&&!add[k])continue;
+   const sesh=(add[k]??={}),a=(sesh[row.ex]??=blank());
+   a[i]={kg:String(row.kg).replace(',','.'),r:String(row.reps),d:true};
+  }
+  for(const k in add)DB.log[k]=add[k];
+  save(true);renderAll();showLog();syncMsg(Object.keys(add).length+' trainingen opgehaald');
+ }catch(e){syncMsg(String(e.message)==='sleutel'?'Sleutel klopt niet met je Apps Script':'Ophalen mislukt')}
+}
+el('ssave').onclick=()=>{
+ CFG={url:el('surl').value.trim(),token:el('stok').value.trim()};
+ try{localStorage.setItem(SK,JSON.stringify(CFG))}catch(e){}
+ if(!CFG.url||!CFG.token)return syncMsg('Vul de URL en sleutel in');
+ DB.dirty??={};
+ for(const k in DB.log)if(Object.values(DB.log[k]).some(a=>a.some(x=>x.d)))DB.dirty[k]=Date.now();
+ save(true);syncMsg('Bezig met synchroniseren...');sync();
+};
+el('spull').onclick=pull;
+addEventListener('online',()=>sync());
+sync();
+if('serviceWorker' in navigator&&location.protocol!=='file:'){
+ navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>el('offline').textContent='Klaar voor offline gebruik').catch(()=>el('offline').textContent='Offline opslaan mislukt')
+}
+
+renderAll();
+}
+</script>
+</body>
+</html>
