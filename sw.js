@@ -1,13 +1,16 @@
-const V='gymlog-v2';
-const FILES=['./','./index.html','./manifest.webmanifest','./192.png','./180.png','./512.png'];
-self.oninstall=e=>{self.skipWaiting();e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)))};
-self.onactivate=e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
-const net=req=>Promise.race([fetch(req),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),3000))]);
+const prefix='gymlog-'+self.registration.scope+'-',version=prefix+'11';
+const files=['./','./index.html','./manifest.webmanifest','./192.png','./180.png','./512.png'];
+self.oninstall=e=>e.waitUntil(caches.open(version).then(c=>c.addAll(files.map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting()));
+self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
 self.onfetch=e=>{
- const u=new URL(e.request.url);
- if(e.request.method!=='GET'||u.origin!==location.origin)return;
- e.respondWith(
-  net(e.request).then(r=>{if(r.ok){const cp=r.clone();caches.open(V).then(c=>c.put(e.request,cp))}return r})
-  .catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||caches.match('./index.html')))
- );
+ const req=e.request;
+ if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return;
+ e.respondWith((async()=>{
+ const cache=await caches.open(version);
+ try{
+ const res=await Promise.race([fetch(req),new Promise((_,fail)=>setTimeout(()=>fail(Error()),3200))]);
+ if(res.ok){if(files.some(f=>new URL(f,self.registration.scope).href===req.url))await cache.put(req,res.clone()).catch(()=>{});return res}
+ return await cache.match(req,{ignoreSearch:true})||res
+ }catch{return await cache.match(req,{ignoreSearch:true})||(req.mode==='navigate'?await cache.match('./index.html'):Response.error())}
+ })())
 };
